@@ -1,0 +1,49 @@
+name: Build Native APK (v3.0.0)
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Java JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Android SDK Licenses
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses 2>/dev/null || true
+
+      - name: Build Debug APK with Gradle
+        run: |
+          if [ -d "ShopTimeMaster" ]; then cd ShopTimeMaster; fi
+          if [ -d "android-studio-project" ]; then cd android-studio-project; fi
+          chmod +x gradlew || true
+          if [ ! -f "gradlew" ]; then
+            gradle wrapper --gradle-version 8.9
+          fi
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Copy & Rename Built APK
+        run: |
+          if [ -d "ShopTimeMaster" ]; then cd ShopTimeMaster; fi
+          if [ -d "android-studio-project" ]; then cd android-studio-project; fi
+          mkdir -p dist-apk
+          cp app/build/outputs/apk/debug/*.apk dist-apk/SHOP-TIME-MASTER-v3.0.0-native.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SHOP-TIME-MASTER-v3.0.0-native
+          path: '**/dist-apk/SHOP-TIME-MASTER-v3.0.0-native.apk'
