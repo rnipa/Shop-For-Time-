@@ -59,10 +59,14 @@ class MainActivity : ComponentActivity() {
             )
 
             webChromeClient = object : WebChromeClient() {
-                override fun onGeolocationPermissionsShowOrigin(
-                    origin: String?,
-                    callback: GeolocationPermissions.Callback?
-                ) {
+              
+override fun onGeolocationPermissionsShowPrompt(
+    origin: String?,
+    callback: android.webkit.GeolocationPermissions.Callback?
+) {
+    callback?.invoke(origin, true, false)
+}
+ {
                     val hasLoc = ContextCompat.checkSelfPermission(
                         this@MainActivity,
                         Manifest.permission.ACCESS_FINE_LOCATION
