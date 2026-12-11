@@ -1,56 +1,163 @@
+
 name: Build SHOP TIME MASTER v3.0.0 Native APK
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [main, master]
+
   pull_request:
-    branches: [ main, master ]
+    branches: [main, master]
+
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
+    name: Build SHOP TIME MASTER Native APK
     runs-on: ubuntu-latest
+    timeout-minutes: 45
 
     steps:
+
+      # 1. Checkout Repository
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Set up Node.js 20
+      # 2. Setup Node.js 22
+      - name: Set up Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
 
-      - name: Install & Build Web App Bundle
+      # 3. Fix npm Dependency Conflicts
+      - name: Install Dependencies
         run: |
-          npm ci || npm install
-          npm run build
-          rm -rf android-studio-project/app/src/main/assets/www
-          mkdir -p android-studio-project/app/src/main/assets/www
-          cp -r dist/* android-studio-project/app/src/main/assets/www/
+          echo "Installing npm dependencies..."
 
+          if [ -f package-lock.json ]; then
+            npm ci --legacy-peer-deps || \
+            npm install --legacy-peer-deps
+          else
+            npm install --legacy-peer-deps
+          fi
+
+          echo "Dependencies installed successfully."
+
+      # 4. Build Web Application
+      - name: Build Web App
+        run: |
+          npm run build
+
+          if [ ! -d "dist" ]; then
+            echo "ERROR: dist directory not found!"
+            exit 1
+          fi
+
+          echo "Web application built successfully."
+
+      # 5. Prepare Android Assets
+      - name: Copy Web Assets to Android
+        run: |
+          mkdir -p android-studio-project/app/src/main/assets/www
+
+          rm -rf android-studio-project/app/src/main/assets/www/*
+
+          cp -a dist/. android-studio-project/app/src/main/assets/www/
+
+          echo "Web assets copied successfully."
+
+      # 6. Setup Java 17
       - name: Set up Java JDK 17
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
+          distribution: temurin
           java-version: '17'
 
-      - name: Accept Android SDK Licenses
-        run: |
-          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses 2>/dev/null || true
+      # 7. Setup Android SDK
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
 
+      # 8. Fix Android SDK Configuration
+      - name: Fix Android SDK Path
+        run: |
+          echo "Android SDK: $ANDROID_HOME"
+
+          # Remove local machine-specific SDK path
+          rm -f android-studio-project/local.properties
+
+          # Install common Android SDK components
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
+
+          yes | sdkmanager --licenses || true
+
+          echo "Android SDK configured."
+
+      # 9. Setup Gradle
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      # 10. Prepare Gradle Wrapper
+      - name: Prepare Gradle Wrapper
+        working-directory: android-studio-project
+        run: |
+          if [ ! -f gradlew ]; then
+            gradle wrapper --gradle-version 8.9
+          fi
+
+          chmod +x gradlew
+
+          if [ ! -f gradle/wrapper/gradle-wrapper.jar ]; then
+            echo "ERROR: Gradle wrapper JAR is missing!"
+            exit 1
+          fi
+
+      # 11. Build Native Debug APK
       - name: Build Native Debug APK
         working-directory: android-studio-project
         run: |
-          chmod +x gradlew || true
-          if [ ! -f "gradlew" ]; then
-            gradle wrapper --gradle-version 8.9
-          fi
-          ./gradlew assembleDebug --no-daemon
-          mkdir -p dist-apk
-          cp app/build/outputs/apk/debug/*.apk dist-apk/SHOP-TIME-MASTER-v3.0.0-native.apk
+          ./gradlew assembleDebug \
+            --no-daemon \
+            --stacktrace
 
+      # 12. Verify and Rename APK
+      - name: Prepare Final APK
+        run: |
+          APK_DIR="android-studio-project/app/build/outputs/apk/debug"
+
+          if [ ! -d "$APK_DIR" ]; then
+            echo "ERROR: APK output directory not found!"
+            exit 1
+          fi
+
+          APK_FILE=$(find "$APK_DIR" -maxdepth 1 \
+            -name "*.apk" -type f | head -n 1)
+
+          if [ -z "$APK_FILE" ]; then
+            echo "ERROR: No APK generated!"
+            exit 1
+          fi
+
+          mkdir -p dist-apk
+
+          cp "$APK_FILE" \
+            dist-apk/SHOP-TIME-MASTER-v3.0.0-native.apk
+
+          ls -lh dist-apk/
+
+          echo "APK successfully generated!"
+
+      # 13. Upload APK Artifact
       - name: Upload Native APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: SHOP-TIME-MASTER-v3.0.0-native
-          path: android-studio-project/dist-apk/SHOP-TIME-MASTER-v3.0.0-native.apk
+          path: dist-apk/SHOP-TIME-MASTER-v3.0.0-native.apk
+          if-no-files-found: error
+          retention-days: 30
